@@ -114,6 +114,21 @@ function RunningInstances({ clusterName }: { clusterName: string }) {
   );
 }
 
+
+/**
+ * Per-gadget default parameter values.
+ * profile_cuda requires three operator params to emit Python frames
+ * (see PR #4925). We pre-populate them so the user's first run yields
+ * a useful flamegraph without manually discovering the magic strings.
+ */
+const GADGET_DEFAULT_PARAMS: Record<string, Record<string, string>> = {
+  profile_cuda: {
+    'operator.oci.ebpf.collect-ustack': 'true',
+    'operator.ustack.symbolizers': 'otel-ebpf-profiler',
+    'operator.oci.ebpf.collect-otel-stack': 'true',
+  },
+};
+
 export default function GadgetRunnerPage() {
   const cluster = K8s.useCluster();
   const history = useHistory();
@@ -132,7 +147,12 @@ export default function GadgetRunnerPage() {
     setLoading(true);
     setError(null);
     setGadgetInfo(null);
-    setParamValues({});
+    // Seed with gadget-specific defaults so Python symbolization for
+    // profile_cuda (and any future presets) works out of the box.
+    const img = image.trim();
+    const gadgetKey = img.split('/').pop()?.split(':')[0] || '';
+    const defaults = GADGET_DEFAULT_PARAMS[gadgetKey] || {};
+    setParamValues({ ...defaults });
 
     try {
       const res = await requestWithTimeout({
