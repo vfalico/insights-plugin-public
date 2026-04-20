@@ -18,7 +18,7 @@ import InsightsTab from './components/projects/InsightsTab';
 
 const PLUGIN_NAME = 'insights-plugin';
 const pluginStore = new ConfigStore<{ enabled?: boolean }>(PLUGIN_NAME);
-const isEnabled = () => pluginStore.get()?.enabled ?? false;
+const isEnabled = () => pluginStore.get()?.enabled ?? true;
 
 function Settings() {
   const config = pluginStore.useConfig()();
