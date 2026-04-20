@@ -123,9 +123,17 @@ function RunningInstances({ clusterName }: { clusterName: string }) {
  */
 const GADGET_DEFAULT_PARAMS: Record<string, Record<string, string>> = {
   profile_cuda: {
+    // Short-form keys (what the GadgetRunnerPage form binds to)
+    'collect-ustack': 'true',
+    'collect_ustack': 'true',
+    'symbolizers': 'otel-ebpf-profiler,symtab',
+    'collect-otel-stack': 'true',
+    // Full-prefix keys (what the gRPC runtime expects in GadgetRunRequest.paramValues)
     'operator.oci.ebpf.collect-ustack': 'true',
-    'operator.ustack.symbolizers': 'otel-ebpf-profiler',
+    'operator.oci.ebpf.collect_ustack': 'true',
     'operator.oci.ebpf.collect-otel-stack': 'true',
+    'operator.oci.ebpf.collect_otel_stack': 'true',
+    'operator.ustack.symbolizers': 'otel-ebpf-profiler,symtab',
   },
 };
 

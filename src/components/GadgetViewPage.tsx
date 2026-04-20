@@ -3,7 +3,8 @@ import { GadgetWrapper } from '@inspektor-gadget/ig-desktop/frontend';
 import { SvelteWrapper } from '@inspektor-gadget/ig-desktop/frontend/react';
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import { Box, IconButton, Tooltip, Typography } from '@mui/material';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { requestWithTimeout } from '../utils/api-request';
 import { useHistory, useParams } from 'react-router-dom';
 import DeploymentBanner from './DeploymentBanner';
 import IGPluginProvider from './IGPluginProvider';
@@ -13,6 +14,38 @@ export default function GadgetViewPage() {
   const cluster = K8s.useCluster();
   const history = useHistory();
   const clusterName = cluster || '';
+
+  // Auto-attach to the named gadget instance on mount. Direct
+  // navigation to /ig/instance/<id> does not trigger any Svelte store
+  // population, so GadgetWrapper would otherwise stay stuck on
+  // "Gadget Instance not found (yet)". Send attachInstance via the
+  // WASM bridge, which fills gadgetInfo and streams events into the
+  // store, with a short retry loop to cover the bridge initialization
+  // race on first page load.
+  const attachedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!clusterName || !instanceID) return;
+    if (attachedRef.current === instanceID) return;
+    attachedRef.current = instanceID;
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < 40 && !cancelled; i++) {
+        await new Promise(r => setTimeout(r, 250));
+        try {
+          await requestWithTimeout({
+            cmd: 'attachInstance',
+            data: { instanceName: instanceID, clusterName },
+          });
+          return;
+        } catch (err: any) {
+          if (/not.*connected|not.*initialized/i.test(String(err))) continue;
+          console.warn('[GadgetViewPage] attachInstance failed:', err);
+          return;
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [clusterName, instanceID]);
 
   return (
     <>

@@ -10,7 +10,7 @@ import { apiService } from '@inspektor-gadget/ig-desktop/frontend';
 
 const IS_WASM = import.meta.env.VITE_TRANSPORT === 'wasm';
 
-const REQUEST_TIMEOUT_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 120_000;
 
 export async function requestWithTimeout(cmd: object): Promise<any> {
   const timeout = new Promise((_, reject) =>
