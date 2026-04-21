@@ -178,21 +178,93 @@ function TimeSeriesChart({ snaps, peak }: { snaps: any[]; peak: number }) {
   );
 }
 
+function StatsOverlay({ cap }: { cap: Capture }) {
+  const maxReports = cap.events.filter((e: any) => e.type === 4);
+  const signalLoss = cap.events.filter((e: any) => e.type === 5);
+  const peak = cap.nvml_peak_used_bytes;
+  const capacity = cap.events[0]?.nvml_total_capacity || 0;
+  const pctCapacity = capacity ? (peak / capacity) * 100 : 0;
+  const conf = cap.confidence;
+  const prov = provenanceBadge(cap.source_breakdown);
+  return (
+    <Paper elevation={0} sx={{ p: 2, mb: 2, border: '1px solid #dadce0' }}>
+      <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 1 }} flexWrap="wrap">
+        <Typography variant="h6" sx={{ fontWeight: 600 }}>
+          Max VRAM: {formatBytes(peak)} / {formatBytes(capacity)} ({(pctCapacity ?? 0).toFixed(1)}%)
+        </Typography>
+        <Chip label={`${conf} confidence`}
+          sx={{ bgcolor: CONF_COLOR[conf] || '#5f6368', color: '#fff', fontWeight: 600,
+                fontFamily: EMOJI_FONT }} />
+        {/* D1: use Unicode BULLET (●, U+25CF) — always present in core fonts,
+            never renders as tofu □ — plus ASCII [LIVE]/[NVML]/[HARNESS] tag. */}
+        <Chip label={`● ${prov.ascii} ${prov.label}`}
+          sx={{ bgcolor: prov.color, color: '#fff', fontWeight: 600 }} />
+      </Stack>
+      <Stack direction="row" spacing={3} sx={{ mb: 1 }} flexWrap="wrap">
+        <Typography variant="body2"><b>BPF Δ (tracked):</b> {formatBytes(cap.bpf_delta_bytes)}</Typography>
+        <Typography variant="body2"><b>Torch Δ (reserved):</b> {formatBytes(cap.torch_delta_bytes)}</Typography>
+        <Typography variant="body2"><b>NVML Δ (peak−baseline):</b> {formatBytes(cap.nvml_delta_bytes)}</Typography>
+        <Typography variant="body2"><b>BPF err:</b> {(cap.bpf_err_pct ?? 0).toFixed(2)}%</Typography>
+        <Typography variant="body2"><b>NVML err:</b> {(cap.nvml_err_pct ?? 0).toFixed(2)}%</Typography>
+        <Typography variant="body2"><b>Internal:</b> {(cap.internal_err_pct ?? 0).toFixed(2)}%</Typography>
+        <Typography variant="body2"><b>Baseline:</b> {formatBytes(cap.baseline_used_bytes)}</Typography>
+        <Typography variant="body2"><b>BPF allocs/frees:</b> {cap.bpf_alloc_count}/{cap.bpf_free_count}</Typography>
+      </Stack>
+      {maxReports.length > 0 && <>
+        <Typography variant="subtitle2" sx={{ mt: 1 }}>Per-container breakdown (BPF):</Typography>
+        <Stack sx={{ pl: 2 }}>
+          {maxReports.map((e: any, i: number) => (
+            <Typography key={i} variant="body2">
+              • {e.namespace_ || 'default'}/{e.pod}/{e.container}{e.pid ? ` pid=${e.pid}` : ''} — {formatBytes(e.container_max_bytes)}
+            </Typography>
+          ))}
+        </Stack>
+      </>}
+      {signalLoss.map((e: any, i: number) => (
+        <Box key={i} sx={{ mt: 1, p: 1, bgcolor: '#fff3e0', borderLeft: '4px solid #ed6c02' }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, fontFamily: EMOJI_FONT }}>
+            [WARN] SIGNAL_LOSS — {formatBytes(e.loss_bytes)} ({((e.loss_pct_x100 ?? 0) / 100).toFixed(2)}%)
+          </Typography>
+          <Typography variant="body2" sx={{ color: '#5f6368' }}>{e.loss_reason}</Typography>
+        </Box>
+      ))}
+    </Paper>
+  );
+}
+
 export default function GpuMemMaxPage() {
   const { captureId } = useParams<{ captureId: string }>();
   const [cap, setCap] = useState<Capture | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
   useEffect(() => {
-    const s = (window as any).__GPU_MEM_CAPTURES__;
-    if (s && s[captureId!]) setCap(s[captureId!]);
+    const store = (window as any).__GPU_MEM_CAPTURES__;
+    if (store && store[captureId!]) { setCap(store[captureId!]); return; }
+    let tries = 0;
+    const h = setInterval(() => {
+      const s = (window as any).__GPU_MEM_CAPTURES__;
+      if (s && s[captureId!]) { setCap(s[captureId!]); clearInterval(h); }
+      else if (++tries > 40) { setErr(`capture ${captureId} not found in window.__GPU_MEM_CAPTURES__`); clearInterval(h); }
+    }, 100);
+    return () => clearInterval(h);
   }, [captureId]);
+
+  if (err) return <Typography color="error" sx={{ p: 3 }}>{err}</Typography>;
   if (!cap) return <Typography sx={{ p: 3 }}>Loading capture {captureId}…</Typography>;
   const snaps = cap.events.filter((e: any) => e.type === 3);
   return (
-    <Box sx={{ p: 3 }}>
+    <Box sx={{ p: 3, fontFamily: EMOJI_FONT }}>
       <Typography variant="h4" sx={{ mb: 1 }}>
         AKS Desktop — gpu_mem_max — testcase {cap.testcase_id}
       </Typography>
+      <Typography variant="body2" sx={{ mb: 2, color: '#5f6368' }}>
+        {String(cap.workload_script || '').split('/').pop()}
+      </Typography>
+      <StatsOverlay cap={cap} />
       <Paper elevation={0} sx={{ p: 2, border: '1px solid #dadce0' }}>
+        <Typography variant="h6" sx={{ mb: 1 }}>
+          VRAM over time ({snaps.length} NVML snapshots, 10 Hz)
+        </Typography>
         <TimeSeriesChart snaps={snaps} peak={cap.nvml_peak_used_bytes} />
       </Paper>
     </Box>
